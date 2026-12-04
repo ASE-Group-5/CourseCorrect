@@ -27,6 +27,24 @@ def publish(schedule_id: int) -> None:
     st.rerun()
 
 
+def delete(schedule_id: int) -> None:
+    with ui.loading():
+        try:
+            api_client.request(
+                "DELETE",
+                f"/schedules/{schedule_id}",
+                token=auth.get_token(),
+            )
+        except api_client.BackendError as exc:
+            st.error(f"Could not delete: {exc.detail}")
+            return
+    generated = st.session_state.get("generated_schedule")
+    if generated and generated.get("schedule_id") == schedule_id:
+        st.session_state.pop("generated_schedule")
+    st.session_state[FLASH_KEY] = f"Deleted draft schedule #{schedule_id}."
+    st.rerun()
+
+
 def label(schedule: dict) -> str:
     return f"#{schedule['id']} ({schedule['status']})"
 
@@ -142,3 +160,19 @@ def semester_schedules() -> None:
             disabled=bool(locked),
         ):
             publish(schedule_id)
+
+    if chosen["status"] == "draft":
+        if st.button(f"Delete draft #{schedule_id}"):
+            st.session_state["confirm_delete"] = schedule_id
+        if st.session_state.get("confirm_delete") == schedule_id:
+            st.warning(
+                f"Permanently delete draft schedule #{schedule_id}? "
+                "This cannot be undone."
+            )
+            yes, no = st.columns(2)
+            if yes.button("Yes, delete", type="primary"):
+                st.session_state.pop("confirm_delete")
+                delete(schedule_id)
+            if no.button("Cancel"):
+                st.session_state.pop("confirm_delete")
+                st.rerun()

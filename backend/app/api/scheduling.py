@@ -236,6 +236,30 @@ def publish(
     return {"schedule_id": schedule.id, "unpublished": previous_ids}
 
 
+@router.delete("/schedules/{schedule_id}")
+def delete_schedule(
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_role(Role.COORDINATOR)),
+) -> dict:
+    schedule = db.get(Schedule, schedule_id)
+    if schedule is None:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+    if schedule.status == ScheduleStatus.PUBLISHED:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Schedule #{schedule.id} is published and cannot be deleted",
+        )
+    entry_ids = [e.id for e in schedule.entries]
+    if entry_ids:
+        db.query(ModificationRequest).filter(
+            ModificationRequest.schedule_entry_id.in_(entry_ids)
+        ).delete(synchronize_session=False)
+    db.delete(schedule)
+    db.commit()
+    return {"schedule_id": schedule_id, "deleted": True}
+
+
 class RequestIn(BaseModel):
     entry_id: int
     modification_type: Literal["slot", "location"]
